@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>World Clock</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Syne:wght@400;600;700&family=Syne+Mono&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:            #06080d;
+      --amber:         #e8a838;
+      --amber-dim:     rgba(232, 168, 56, 0.12);
+      --amber-glow:    rgba(232, 168, 56, 0.25);
+      --divider:       #0d1219;
+      --label:         #3e4f62;
+      --date:          #2e3d4e;
+      --overlay-bg:    rgba(3, 5, 9, 0.93);
+      --picker-bg:     #07090f;
+      --picker-border: #111922;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; user-select: none; cursor: default; }
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      background-color: var(--bg);
+      background-image: radial-gradient(circle, #0e1520 1px, transparent 1px);
+      background-size: 30px 30px;
+      font-family: 'Syne', sans-serif;
+    }
+
+    /* ── Panes ─────────────────────────────────────────────── */
+    #panes {
+      display: grid;
+      width: 100vw;
+      height: 100vh;
+      gap: 1px;
+      background: var(--divider);
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+      animation: pane-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .pane-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    @keyframes pane-in {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Timezone label (above clock) ──────────────────────── */
+    .clock-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(0.4rem, 0.9vw, 0.85rem);
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--label);
+      white-space: nowrap;
+      margin-bottom: 0.75rem;
+    }
+
+    .clock-label .dot {
+      flex-shrink: 0;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 7px var(--amber);
+    }
+
+    /* pane accent colors applied via JS inline styles */
+
+    /* ── Pane index (top-right) ────────────────────────────── */
+    .pane-index {
+      position: absolute;
+      bottom: 1.4rem;
+      right: 1.4rem;
+      font-family: 'Syne Mono', monospace;
+      font-size: 0.5rem;
+      color: var(--date);
+      letter-spacing: 0.15em;
+    }
+
+    .pane-hint {
+      position: absolute;
+      bottom: 1.4rem;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'Syne Mono', monospace;
+      font-size: clamp(0.35rem, 0.5vw, 0.48rem);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+      pointer-events: none;
+    }
+
+    .pane-hint.hint-visible {
+      opacity: 1;
+    }
+
+    #panes.in-focus .pane-hint { display: none; }
+
+    /* ── Clock ─────────────────────────────────────────────── */
+    .clock-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .clock-display {
+      font-family: 'Bebas Neue', sans-serif;
+      letter-spacing: 0.025em;
+      line-height: 0.88;
+      white-space: nowrap;
+      /* color set per-pane via JS */
+    }
+
+
+
+    .clock-seconds { opacity: 0.38; }
+
+    /* ── Epoch row (UTC pane only) ──────────────────────────── */
+    .epoch-row {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-top: 0.55rem;
+    }
+
+    .epoch-value {
+      font-family: 'Syne Mono', monospace;
+      font-size: clamp(0.6rem, 1.1vw, 0.95rem);
+      color: #4a9a6a;
+      letter-spacing: 0.08em;
+      opacity: 0.75;
+    }
+
+    .epoch-copy-btn {
+      background: none;
+      border: none;
+      cursor: pointer !important;
+      padding: 0.1rem 0.25rem;
+      color: #3a7a52;
+      opacity: 0.5;
+      display: flex;
+      align-items: center;
+      transition: opacity 0.15s, color 0.15s;
+      border-radius: 3px;
+    }
+
+    .epoch-copy-btn:hover { opacity: 1; color: #4a9a6a; cursor: pointer !important; }
+
+    .epoch-copy-btn.copied { opacity: 1; color: #b8d8be; }
+
+    .clock-date {
+      font-family: 'Syne Mono', monospace;
+      font-size: clamp(0.6rem, 1.1vw, 0.9rem);
+      color: #6a8099;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-top: 0.9rem;
+      white-space: nowrap;
+    }
+
+    /* ── Remove button ─────────────────────────────────────── */
+    .remove-btn {
+      position: absolute;
+      top: 1.1rem;
+      right: 1.1rem;
+      background: none;
+      border: 1px solid #2a3d4e;
+      color: #567080;
+      font-size: 0.8rem;
+      font-family: 'Syne', sans-serif;
+      cursor: pointer;
+      width: 1.7rem;
+      height: 1.7rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 3px;
+      transition: border-color 0.18s, color 0.18s, background 0.18s;
+    }
+
+    .remove-btn:hover {
+      border-color: rgba(192, 57, 43, 0.7);
+      color: #e05545;
+      background: rgba(192, 57, 43, 0.08);
+    }
+
+    /* ── FAB ───────────────────────────────────────────────── */
+    #add-btn {
+      position: fixed;
+      bottom: 1.75rem;
+      right: 1.75rem;
+      width: 2.8rem;
+      height: 2.8rem;
+      border-radius: 50%;
+      background: var(--amber);
+      color: #06080d;
+      border: none;
+      font-size: 1.4rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.7);
+      z-index: 100;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  box-shadow 0.22s;
+      line-height: 1;
+    }
+
+    #add-btn:hover {
+      transform: scale(1.12);
+      box-shadow: 0 0 0 10px var(--amber-dim), 0 6px 28px rgba(0,0,0,0.7);
+    }
+
+    #add-btn .plus-icon {
+      display: block;
+      margin-top: -1px;
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    #add-btn.active .plus-icon { transform: rotate(45deg); }
+
+    /* ── Overlay ───────────────────────────────────────────── */
+    #tz-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: var(--overlay-bg);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      z-index: 200;
+      justify-content: center;
+      align-items: center;
+    }
+
+    #tz-overlay.open { display: flex; }
+
+    #tz-picker {
+      background: var(--picker-bg);
+      border: 1px solid var(--picker-border);
+      border-top: 2px solid var(--amber);
+      width: 400px;
+      max-height: 62vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow:
+        0 40px 100px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(232, 168, 56, 0.08);
+      animation: picker-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    @keyframes picker-in {
+      from { opacity: 0; transform: translateY(-10px) scale(0.975); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .picker-header {
+      padding: 1rem 1.2rem 0.85rem;
+      border-bottom: 1px solid var(--picker-border);
+    }
+
+    .picker-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 0.55rem;
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: var(--amber);
+      margin-bottom: 0.7rem;
+    }
+
+    #tz-search {
+      width: 100%;
+      padding: 0.55rem 0.75rem;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--picker-border);
+      color: #9ab0c4;
+      font-size: 0.85rem;
+      outline: none;
+      font-family: 'Syne Mono', monospace;
+      transition: border-color 0.18s;
+    }
+
+    #tz-search:focus { border-color: rgba(232, 168, 56, 0.5); }
+    #tz-search::placeholder { color: #1e2d3a; }
+
+    #tz-list {
+      overflow-y: auto;
+      flex: 1;
+      scrollbar-width: thin;
+      scrollbar-color: #141e2e transparent;
+    }
+
+    #tz-list::-webkit-scrollbar { width: 3px; }
+    #tz-list::-webkit-scrollbar-thumb { background: #141e2e; }
+
+    .tz-item {
+      padding: 0.6rem 1.2rem;
+      color: #7a9eb8;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-family: 'Syne Mono', monospace;
+      letter-spacing: 0.05em;
+      border-bottom: 1px solid rgba(13, 18, 25, 0.8);
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      transition: background 0.1s, color 0.1s;
+    }
+
+    .tz-item::before {
+      content: '';
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+      opacity: 0.5;
+    }
+
+    .tz-item:hover {
+      background: #0c1420;
+      color: #c8e0f0;
+    }
+
+    .tz-tag {
+      margin-left: auto;
+      padding-left: 0.75rem;
+      font-size: 0.62rem;
+      color: var(--amber);
+      opacity: 0.65;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="panes"></div>
+  <button id="add-btn"><span class="plus-icon">+</span></button>
+
+  <div id="tz-overlay">
+    <div id="tz-picker">
+      <div class="picker-header">
+        <div class="picker-title">Add Timezone</div>
+        <input id="tz-search" type="text" placeholder="Search city or region…" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="tz-list"></div>
+    </div>
+  </div>
+
+  <script>
+    const panesEl   = document.getElementById('panes');
+    const addBtn    = document.getElementById('add-btn');
+    const tzOverlay = document.getElementById('tz-overlay');
+    const tzSearch  = document.getElementById('tz-search');
+    const tzListEl  = document.getElementById('tz-list');
+
+    let focusedPaneId = null;
+
+    const FLIP_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+    const FLIP_DUR  = '0.48s';
+
+    function getRectsMap() {
+      const map = new Map();
+      document.querySelectorAll('.pane').forEach(p => {
+        map.set(Number(p.dataset.id), p.getBoundingClientRect());
+      });
+      return map;
+    }
+
+    function applyFlip(beforeRects) {
+      document.querySelectorAll('.pane').forEach(p => {
+        const id     = Number(p.dataset.id);
+        const before = beforeRects.get(id);
+        if (!before) return;
+        const after = p.getBoundingClientRect();
+        const dx = before.left - after.left;
+        const dy = before.top  - after.top;
+        const sx = before.width  / after.width;
+        const sy = before.height / after.height;
+        p.style.transition     = 'none';
+        p.style.transformOrigin = '0 0';
+        p.style.transform      = `translate(${dx}px,${dy}px) scale(${sx},${sy})`;
+        p.getBoundingClientRect(); // force reflow
+        p.style.transition = `transform ${FLIP_DUR} ${FLIP_EASE}`;
+        p.style.transform  = 'translate(0,0) scale(1,1)';
+        p.addEventListener('transitionend', function h(e) {
+          if (e.propertyName !== 'transform') return;
+          p.style.transition     = '';
+          p.style.transform      = '';
+          p.style.transformOrigin = '';
+          p.removeEventListener('transitionend', h);
+        });
+      });
+    }
+
+    function applyFontFlip(oldFonts) {
+      document.querySelectorAll('.pane').forEach(p => {
+        const id  = Number(p.dataset.id);
+        const old = oldFonts.get(id);
+        const clockEl = p.querySelector('.clock-display');
+        if (!clockEl || !old) return;
+        const target = clockEl.style.fontSize;
+        clockEl.style.transition = 'none';
+        clockEl.style.fontSize   = old;
+        clockEl.getBoundingClientRect();
+        clockEl.style.transition = `font-size ${FLIP_DUR} ${FLIP_EASE}`;
+        clockEl.style.fontSize   = target;
+        clockEl.addEventListener('transitionend', function h(e) {
+          if (e.propertyName !== 'font-size') return;
+          clockEl.style.transition = '';
+          clockEl.removeEventListener('transitionend', h);
+        });
+      });
+    }
+
+    function getFontMap() {
+      const map = new Map();
+      document.querySelectorAll('.pane').forEach(p => {
+        const clockEl = p.querySelector('.clock-display');
+        if (clockEl) map.set(Number(p.dataset.id), clockEl.style.fontSize);
+      });
+      return map;
+    }
+
+    function enterFocus(id) {
+      if (panes.length === 1) return;
+      const beforeRects = getRectsMap();
+      const beforeFonts = getFontMap();
+      focusedPaneId = id;
+      panesEl.classList.add('in-focus');
+      const otherCount = panes.length - 1;
+      panesEl.style.gridTemplateRows    = '4fr 1fr';
+      panesEl.style.gridTemplateColumns = `repeat(${otherCount}, 1fr)`;
+      let col = 1;
+      panes.forEach(({ id: paneId }) => {
+        const p = document.querySelector(`.pane[data-id="${paneId}"]`);
+        const clockEl = p.querySelector('.clock-display');
+        const utcExitBtn = p.querySelector('.utc-exit-btn');
+        if (paneId === id) {
+          p.style.gridColumn = '1 / -1';
+          p.style.gridRow    = '1';
+          if (clockEl) clockEl.style.fontSize = '16vw';
+          if (utcExitBtn) utcExitBtn.style.display = '';
+        } else {
+          p.style.gridColumn = String(col++);
+          p.style.gridRow    = '2';
+          if (clockEl) clockEl.style.fontSize = '6vh';
+          if (utcExitBtn) utcExitBtn.style.display = 'none';
+        }
+      });
+      applyFlip(beforeRects);
+      applyFontFlip(beforeFonts);
+      saveState();
+    }
+
+    function exitFocus() {
+      const beforeRects = getRectsMap();
+      const beforeFonts = getFontMap();
+      focusedPaneId = null;
+      panesEl.classList.remove('in-focus');
+      renderPanes();
+      applyFlip(beforeRects);
+      applyFontFlip(beforeFonts);
+      saveState();
+    }
+
+    panesEl.addEventListener('dblclick', (e) => {
+      const paneEl = e.target.closest('.pane');
+      if (!paneEl) return;
+      const clickedId = Number(paneEl.dataset.id);
+      if (focusedPaneId !== null) {
+        if (clickedId === focusedPaneId) {
+          exitFocus();
+        } else {
+          enterFocus(clickedId);
+        }
+      } else {
+        enterFocus(clickedId);
+      }
+    });
+
+    const ALL_TZ = Intl.supportedValuesOf('timeZone');
+
+    const days   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+    // UTC is always green; non-UTC panes cycle through this palette (no repeats on screen)
+    const UTC_COLOR  = { main: '#b8d8be', dot: '#4a9a6a', glow: 'rgba(74,154,106,0.04)' };
+    const PALETTE = [
+      { main: '#e8a838', dot: '#e8a838', glow: 'rgba(232,168,56,0.04)'  }, // amber
+      { main: '#5b9bd5', dot: '#5b9bd5', glow: 'rgba(91,155,213,0.04)'  }, // steel blue
+      { main: '#e86b5f', dot: '#e86b5f', glow: 'rgba(232,107,95,0.04)'  }, // coral
+      { main: '#a07dd6', dot: '#a07dd6', glow: 'rgba(160,125,214,0.04)' }, // purple
+      { main: '#4ec9b0', dot: '#4ec9b0', glow: 'rgba(78,201,176,0.04)'  }, // teal
+      { main: '#f0956a', dot: '#f0956a', glow: 'rgba(240,149,106,0.04)' }, // orange
+      { main: '#7ec8e3', dot: '#7ec8e3', glow: 'rgba(126,200,227,0.04)' }, // sky
+      { main: '#d4a8d8', dot: '#d4a8d8', glow: 'rgba(212,168,216,0.04)' }, // lavender
+    ];
+
+    // Common-name aliases → IANA timezone list
+    const TZ_ALIASES = {
+      // US regions
+      'pacific':           ['America/Los_Angeles','America/Vancouver','America/Tijuana'],
+      'pst': ['America/Los_Angeles','America/Vancouver'],
+      'pdt': ['America/Los_Angeles','America/Vancouver'],
+      'mountain':          ['America/Denver','America/Phoenix','America/Edmonton','America/Boise'],
+      'mst': ['America/Denver','America/Phoenix'],
+      'central':           ['America/Chicago','America/Winnipeg','America/Mexico_City','America/Guatemala'],
+      'central time':      ['America/Chicago'],
+      'eastern':           ['America/New_York','America/Toronto','America/Detroit','America/Indiana/Indianapolis'],
+      'est': ['America/New_York','America/Toronto'],
+      'edt': ['America/New_York','America/Toronto'],
+      'atlantic':          ['America/Halifax','America/Puerto_Rico','Atlantic/Bermuda'],
+      'alaska':            ['America/Anchorage','America/Juneau','America/Nome'],
+      'hawaii':            ['Pacific/Honolulu'],
+      // Europe
+      'gmt':               ['Europe/London','UTC','Etc/GMT'],
+      'bst':               ['Europe/London','Asia/Dhaka'],       // British Summer OR Bangladesh
+      'western european':  ['Europe/Lisbon','Europe/London','Atlantic/Canary'],
+      'central european':  ['Europe/Paris','Europe/Berlin','Europe/Rome','Europe/Madrid','Europe/Amsterdam','Europe/Brussels','Europe/Vienna','Europe/Stockholm','Europe/Warsaw','Europe/Zurich'],
+      'cet':               ['Europe/Paris','Europe/Berlin','Europe/Rome','Europe/Madrid'],
+      'eastern european':  ['Europe/Athens','Europe/Helsinki','Europe/Bucharest','Europe/Sofia','Europe/Riga','Europe/Tallinn','Europe/Vilnius','Europe/Kiev'],
+      'eet':               ['Europe/Athens','Europe/Helsinki','Europe/Bucharest'],
+      'moscow':            ['Europe/Moscow'],
+      'msk':               ['Europe/Moscow'],
+      // Americas
+      'brazil':            ['America/Sao_Paulo','America/Manaus','America/Fortaleza','America/Belem','America/Recife'],
+      'brt':               ['America/Sao_Paulo'],
+      'argentina':         ['America/Argentina/Buenos_Aires'],
+      'art':               ['America/Argentina/Buenos_Aires'],
+      'chile':             ['America/Santiago'],
+      'colombia':          ['America/Bogota'],
+      'peru':              ['America/Lima'],
+      'venezuela':         ['America/Caracas'],
+      // Asia
+      'india':             ['Asia/Kolkata','Asia/Calcutta','Asia/Colombo'],
+      'ist':               ['Asia/Kolkata','Asia/Calcutta','Asia/Colombo','Europe/Dublin','Asia/Jerusalem'], // India OR Ireland OR Israel
+      'kolkata':           ['Asia/Kolkata','Asia/Calcutta'],
+      'calcutta':          ['Asia/Kolkata','Asia/Calcutta'],
+      'mumbai':            ['Asia/Kolkata','Asia/Calcutta'],
+      'delhi':             ['Asia/Kolkata','Asia/Calcutta'],
+      'bangalore':         ['Asia/Kolkata','Asia/Calcutta'],
+      'beijing':           ['Asia/Shanghai'],
+      'peking':            ['Asia/Shanghai'],
+      'saigon':            ['Asia/Ho_Chi_Minh'],
+      'ho chi minh':       ['Asia/Ho_Chi_Minh'],
+      'rangoon':           ['Asia/Yangon'],
+      'yangon':            ['Asia/Yangon'],
+      'bombay':            ['Asia/Kolkata','Asia/Calcutta'],
+      'japan':             ['Asia/Tokyo'],
+      'jst':               ['Asia/Tokyo'],
+      'korea':             ['Asia/Seoul'],
+      'kst':               ['Asia/Seoul'],
+      'china':             ['Asia/Shanghai','Asia/Hong_Kong','Asia/Macau'],
+      'cst':               ['Asia/Shanghai','Asia/Taipei','America/Chicago','America/Winnipeg','America/Mexico_City'], // China OR Central
+      'singapore':         ['Asia/Singapore'],
+      'sgt':               ['Asia/Singapore'],
+      'malaysia':          ['Asia/Kuala_Lumpur'],
+      'myt':               ['Asia/Kuala_Lumpur'],
+      'indonesia':         ['Asia/Jakarta','Asia/Makassar','Asia/Jayapura'],
+      'wib':               ['Asia/Jakarta'],
+      'philippines':       ['Asia/Manila'],
+      'pht':               ['Asia/Manila'],
+      'indochina':         ['Asia/Bangkok','Asia/Ho_Chi_Minh','Asia/Phnom_Penh','Asia/Vientiane'],
+      'ict':               ['Asia/Bangkok','Asia/Ho_Chi_Minh'],
+      'pakistan':          ['Asia/Karachi'],
+      'gulf':              ['Asia/Dubai','Asia/Muscat'],
+      'gst':               ['Asia/Dubai','Atlantic/South_Georgia'],  // Gulf OR South Georgia
+      'arabia':            ['Asia/Riyadh','Asia/Kuwait','Asia/Qatar','Asia/Bahrain'],
+      'ast':               ['America/Halifax','America/Puerto_Rico','America/Barbados','Asia/Riyadh','Asia/Kuwait','Asia/Qatar'], // Atlantic OR Arabia
+      'sst':               ['Pacific/Pago_Pago','Pacific/Apia','Asia/Singapore'],  // Samoa OR Singapore
+      'amt':               ['America/Manaus','America/Boa_Vista','Asia/Yerevan'],  // Amazon OR Armenia
+      'israel':            ['Asia/Jerusalem'],
+      'turkey':            ['Europe/Istanbul'],
+      // Oceania
+      'australia eastern': ['Australia/Sydney','Australia/Melbourne','Australia/Brisbane'],
+      'aest':              ['Australia/Sydney','Australia/Melbourne','Australia/Brisbane'],
+      'aedt':              ['Australia/Sydney','Australia/Melbourne'],
+      'australia western': ['Australia/Perth'],
+      'awst':              ['Australia/Perth'],
+      'new zealand':       ['Pacific/Auckland'],
+      'nzst':              ['Pacific/Auckland'],
+      'nzdt':              ['Pacific/Auckland'],
+      // Africa
+      'east africa':       ['Africa/Nairobi','Africa/Kampala','Africa/Dar_es_Salaam','Africa/Addis_Ababa'],
+      'eat':               ['Africa/Nairobi'],
+      'west africa':       ['Africa/Lagos','Africa/Accra','Africa/Abidjan'],
+      'wat':               ['Africa/Lagos'],
+      'south africa':      ['Africa/Johannesburg'],
+      'sast':              ['Africa/Johannesburg'],
+      'central africa':    ['Africa/Harare','Africa/Lusaka','Africa/Maputo','Africa/Kigali'],
+    };
+
+    // Build reverse map: tz → Set of alias keywords (for fast lookup)
+    const TZ_ALIAS_LOOKUP = {};
+    Object.entries(TZ_ALIASES).forEach(([alias, tzList]) => {
+      tzList.forEach(tz => {
+        if (!TZ_ALIAS_LOOKUP[tz]) TZ_ALIAS_LOOKUP[tz] = [];
+        TZ_ALIAS_LOOKUP[tz].push(alias);
+      });
+    });
+
+    function getNextColorIdx() {
+      const used = new Set(panes.filter(p => p.colorIdx >= 0).map(p => p.colorIdx));
+      for (let i = 0; i < PALETTE.length; i++) {
+        if (!used.has(i)) return i;
+      }
+      return panes.length % PALETTE.length; // fallback: all slots taken
+    }
+
+    const MAX_PANES = 6;
+
+    let panes  = [];
+    let nextId = 0;
+
+    function syncFab() {
+      addBtn.style.display = panes.length >= MAX_PANES ? 'none' : '';
+    }
+
+    function formatTime(date, tz) {
+      if (tz === 'UTC') {
+        const h = String(date.getUTCHours()).padStart(2, '0');
+        const m = String(date.getUTCMinutes()).padStart(2, '0');
+        const s = String(date.getUTCSeconds()).padStart(2, '0');
+        return { hm: `${h}:${m}`, s: `:${s}` };
+      }
+      const full = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        timeZone: tz, hour12: false
+      }).format(date).split(':');
+      return { hm: `${full[0]}:${full[1]}`, s: `:${full[2]}` };
+    }
+
+    function formatDate(date, tz) {
+      if (tz === 'UTC') {
+        return `${days[date.getUTCDay()]}, ${months[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+      }
+      return new Intl.DateTimeFormat('en-US', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+        timeZone: tz
+      }).format(date);
+    }
+
+    // Grid layout definitions for 1–6 panes
+    // spans: { col, row } → CSS grid-column / grid-row values
+    const GRID_LAYOUTS = {
+      1: {
+        cols: '1fr', rows: '1fr',
+        spans: [{ col: '1', row: '1' }],
+        fonts: ['20vw']
+      },
+      2: {
+        cols: '1fr 1fr', rows: '1fr',
+        spans: [{ col: '1', row: '1' }, { col: '2', row: '1' }],
+        fonts: ['13vw', '13vw']
+      },
+      3: {
+        cols: '1fr 1fr', rows: '1fr 1fr',
+        spans: [{ col: '1 / -1', row: '1' }, { col: '1', row: '2' }, { col: '2', row: '2' }],
+        fonts: ['14vw', '9vw', '9vw']
+      },
+      4: {
+        cols: '1fr 1fr', rows: '1fr 1fr',
+        spans: [{ col: '1', row: '1' }, { col: '2', row: '1' }, { col: '1', row: '2' }, { col: '2', row: '2' }],
+        fonts: ['8vw', '8vw', '8vw', '8vw']
+      },
+      5: {
+        cols: 'repeat(6, 1fr)', rows: '1fr 1fr',
+        spans: [
+          { col: '1 / span 3', row: '1' },
+          { col: '4 / span 3', row: '1' },
+          { col: '1 / span 2', row: '2' },
+          { col: '3 / span 2', row: '2' },
+          { col: '5 / span 2', row: '2' }
+        ],
+        fonts: ['10vw', '10vw', '7vw', '7vw', '7vw']
+      },
+      6: {
+        cols: '1fr 1fr 1fr', rows: '1fr 1fr',
+        spans: [
+          { col: '1', row: '1' }, { col: '2', row: '1' }, { col: '3', row: '1' },
+          { col: '1', row: '2' }, { col: '2', row: '2' }, { col: '3', row: '2' }
+        ],
+        fonts: ['6.5vw', '6.5vw', '6.5vw', '6.5vw', '6.5vw', '6.5vw']
+      }
+    };
+
+    function renderPanes() {
+      panesEl.innerHTML = '';
+      const layout = GRID_LAYOUTS[panes.length] || GRID_LAYOUTS[1];
+
+      panesEl.style.gridTemplateColumns = layout.cols;
+      panesEl.style.gridTemplateRows    = layout.rows;
+
+      panes.forEach(({ id, tz, colorIdx }, i) => {
+        const span     = layout.spans[i];
+        const fontSize = layout.fonts[i];
+        const color = tz === 'UTC' ? UTC_COLOR : PALETTE[colorIdx];
+
+        const pane = document.createElement('div');
+        pane.className = 'pane';
+        pane.dataset.id = id;
+        if (tz === 'UTC') pane.dataset.utc = '';
+        pane.style.gridColumn = span.col;
+        pane.style.gridRow    = span.row;
+
+        // Per-pane radial glow
+        const glowDiv = document.createElement('div');
+        glowDiv.className = 'pane-glow';
+        glowDiv.style.background = `radial-gradient(ellipse 70% 55% at 50% 52%, ${color.glow} 0%, transparent 70%)`;
+        pane.appendChild(glowDiv);
+
+        // Label
+        const label = document.createElement('div');
+        label.className = 'clock-label';
+        label.style.color = color.dot + 'aa'; // ~67% opacity of dot color
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.style.background = color.dot;
+        dot.style.boxShadow = `0 0 7px ${color.dot}`;
+        const labelText = document.createTextNode(tz.replace(/_/g, ' '));
+        label.appendChild(dot);
+        label.appendChild(labelText);
+
+        // Index marker
+        const idx = document.createElement('div');
+        idx.className = 'pane-index';
+        idx.textContent = String(i + 1).padStart(2, '0');
+
+        // Clock
+        const wrapper = document.createElement('div');
+        wrapper.className = 'clock-wrapper';
+
+        const clock = document.createElement('div');
+        clock.className = 'clock-display';
+        clock.style.fontSize = fontSize;
+        clock.style.color = color.main;
+        clock.dataset.tz = tz;
+
+        const hmSpan = document.createElement('span');
+        hmSpan.className = 'clock-hm';
+        const sSpan = document.createElement('span');
+        sSpan.className = 'clock-seconds';
+        clock.appendChild(hmSpan);
+        clock.appendChild(sSpan);
+
+        const dateDiv = document.createElement('div');
+        dateDiv.className = 'clock-date';
+        dateDiv.dataset.tzDate = tz;
+
+        wrapper.appendChild(label);
+        wrapper.appendChild(clock);
+        wrapper.appendChild(dateDiv);
+
+        if (tz === 'UTC') {
+          const epochRow = document.createElement('div');
+          epochRow.className = 'epoch-row';
+
+          const epochVal = document.createElement('span');
+          epochVal.className = 'epoch-value';
+          epochVal.dataset.epoch = '';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'epoch-copy-btn';
+          copyBtn.title = 'Copy epoch time';
+          copyBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+          copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const epoch = Math.floor(Date.now() / 1000);
+            navigator.clipboard.writeText(String(epoch)).then(() => {
+              copyBtn.classList.add('copied');
+              setTimeout(() => copyBtn.classList.remove('copied'), 1500);
+
+              const hint = copyBtn.closest('.pane').querySelector('.pane-hint');
+              if (hint) {
+                const original = hint.textContent;
+                hint.textContent = 'copied';
+                hint.classList.add('hint-visible');
+                setTimeout(() => {
+                  hint.textContent = original;
+                  hint.classList.remove('hint-visible');
+                }, 1000);
+              }
+            });
+          });
+
+          epochRow.appendChild(epochVal);
+          epochRow.appendChild(copyBtn);
+          wrapper.appendChild(epochRow);
+        }
+
+        pane.appendChild(idx);
+        pane.appendChild(wrapper);
+
+        if (tz !== 'UTC') {
+          const removeBtn = document.createElement('button');
+          removeBtn.className = 'remove-btn';
+          removeBtn.textContent = '×';
+          removeBtn.title = 'Remove timezone';
+          removeBtn.addEventListener('click', () => removePane(id));
+          pane.appendChild(removeBtn);
+        } else {
+          const exitBtn = document.createElement('button');
+          exitBtn.className = 'remove-btn utc-exit-btn';
+          exitBtn.textContent = '×';
+          exitBtn.title = 'Exit focus view';
+          exitBtn.style.display = 'none';
+          exitBtn.addEventListener('click', () => exitFocus());
+          pane.appendChild(exitBtn);
+        }
+
+        if (panes.length > 1) {
+          const dblHint = document.createElement('div');
+          dblHint.className = 'pane-hint';
+          dblHint.textContent = 'double click to focus';
+          dblHint.style.color = color.main;
+          pane.appendChild(dblHint);
+
+          let showTimer = null;
+          let hideTimer = null;
+          pane.addEventListener('mouseenter', () => {
+            showTimer = setTimeout(() => {
+              showTimer = null;
+              dblHint.classList.add('hint-visible');
+              hideTimer = setTimeout(() => {
+                dblHint.classList.remove('hint-visible');
+                hideTimer = null;
+              }, 5000);
+            }, 600);
+          });
+          pane.addEventListener('mouseleave', () => {
+            if (showTimer) { clearTimeout(showTimer); showTimer = null; }
+          });
+        }
+
+        panesEl.appendChild(pane);
+      });
+
+      updateClocks();
+      syncFab();
+    }
+
+    function updateClocks() {
+      const now = new Date();
+      document.querySelectorAll('.clock-display').forEach(el => {
+        const { hm, s } = formatTime(now, el.dataset.tz);
+        el.querySelector('.clock-hm').textContent = hm;
+        el.querySelector('.clock-seconds').textContent = s;
+      });
+      document.querySelectorAll('.clock-date').forEach(el => {
+        el.textContent = formatDate(now, el.dataset.tzDate);
+      });
+      document.querySelectorAll('[data-epoch]').forEach(el => {
+        el.textContent = Math.floor(now.getTime() / 1000);
+      });
+    }
+
+    function saveState() {
+      const focusedPane = panes.find(p => p.id === focusedPaneId);
+      localStorage.setItem('utc-clock-state', JSON.stringify({
+        panes: panes.map(p => ({ tz: p.tz, colorIdx: p.colorIdx })),
+        focusedTz: focusedPane ? focusedPane.tz : null,
+      }));
+    }
+
+    function addPane(tz) {
+      const colorIdx = tz === 'UTC' ? -1 : getNextColorIdx();
+      panes.push({ id: nextId++, tz, colorIdx });
+      const savedFocus = focusedPaneId;
+      focusedPaneId = null;
+      renderPanes();
+      if (savedFocus !== null && panes.length > 1) enterFocus(savedFocus);
+      saveState();
+    }
+
+    function removePane(id) {
+      panes = panes.filter(p => p.id !== id);
+      const savedFocus = focusedPaneId !== id ? focusedPaneId : null;
+      focusedPaneId = null;
+      renderPanes();
+      if (savedFocus !== null && panes.length > 1) enterFocus(savedFocus);
+      saveState();
+    }
+
+    const _saved = localStorage.getItem('utc-clock-state');
+    if (_saved) {
+      try {
+        const state = JSON.parse(_saved);
+        if (Array.isArray(state.panes) && state.panes.length > 0) {
+          state.panes.forEach(p => panes.push({ id: nextId++, tz: p.tz, colorIdx: p.colorIdx }));
+          renderPanes();
+          if (state.focusedTz && panes.length > 1) {
+            const fp = panes.find(p => p.tz === state.focusedTz);
+            if (fp) enterFocus(fp.id);
+          }
+        } else {
+          addPane('UTC');
+        }
+      } catch (e) {
+        addPane('UTC');
+      }
+    } else {
+      addPane('UTC');
+    }
+    setInterval(updateClocks, 1000);
+
+    // FAB
+    addBtn.addEventListener('click', () => {
+      tzSearch.value = '';
+      renderTzList('');
+      tzOverlay.classList.add('open');
+      addBtn.classList.add('active');
+      tzSearch.focus();
+    });
+
+    function closeOverlay() {
+      tzOverlay.classList.remove('open');
+      addBtn.classList.remove('active');
+    }
+
+    tzOverlay.addEventListener('click', (e) => { if (e.target === tzOverlay) closeOverlay(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (focusedPaneId !== null) exitFocus();
+        else closeOverlay();
+      }
+    });
+    tzSearch.addEventListener('input', () => renderTzList(tzSearch.value));
+
+    function getOffsetLabel(tz) {
+      try {
+        const parts = new Intl.DateTimeFormat('en', {
+          timeZone: tz, timeZoneName: 'shortOffset'
+        }).formatToParts(new Date());
+        const v = parts.find(p => p.type === 'timeZoneName')?.value || '';
+        return v.replace('GMT', 'UTC');
+      } catch { return ''; }
+    }
+
+    function renderTzList(filter) {
+      const q = filter.toLowerCase().trim();
+      const active = new Set(panes.map(p => p.tz));
+
+      const results = [];
+      ALL_TZ.forEach(tz => {
+        if (active.has(tz)) return;
+        if (tz.toLowerCase().includes(q)) {
+          results.push({ tz, tag: null });
+          return;
+        }
+        const matchedAlias = (TZ_ALIAS_LOOKUP[tz] || []).find(alias => alias.startsWith(q));
+        if (matchedAlias) results.push({ tz, tag: matchedAlias });
+      });
+
+      tzListEl.innerHTML = '';
+      results.slice(0, 200).forEach(({ tz, tag }) => {
+        const item = document.createElement('div');
+        item.className = 'tz-item';
+
+        const name = document.createElement('span');
+        name.textContent = tz.replace(/_/g, ' ');
+        item.appendChild(name);
+
+        const meta = document.createElement('span');
+        meta.className = 'tz-tag';
+        meta.textContent = tag ? `${tag} · ${getOffsetLabel(tz)}` : getOffsetLabel(tz);
+        item.appendChild(meta);
+
+        item.addEventListener('click', () => { closeOverlay(); addPane(tz); });
+        tzListEl.appendChild(item);
+      });
+    }
+  </script>
+</body>
+</html>
+  
